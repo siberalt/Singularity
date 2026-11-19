@@ -26,7 +26,7 @@ import com.siberalt.singularity.entity.operation.ReadOperationRepository;
 import com.siberalt.singularity.entity.order.InMemoryOrderRepository;
 import com.siberalt.singularity.entity.order.OrderRepository;
 import com.siberalt.singularity.presenter.google.PriceChart;
-import com.siberalt.singularity.presenter.google.MacdChart;
+import com.siberalt.singularity.presenter.google.VolatilityChart;
 import com.siberalt.singularity.presenter.google.RsiChart;
 import com.siberalt.singularity.presenter.google.VolumeChart;
 import com.siberalt.singularity.presenter.google.series.FunctionGroupSeriesProvider;
@@ -50,6 +50,10 @@ import com.siberalt.singularity.strategy.level.track.*;
 import com.siberalt.singularity.strategy.market.AnnouncedDividendCalendar;
 import com.siberalt.singularity.strategy.market.DividendCalendar;
 import com.siberalt.singularity.strategy.market.ExDateWindow;
+import com.siberalt.singularity.strategy.market.BandTrend;
+import com.siberalt.singularity.strategy.market.DistanceBand;
+import com.siberalt.singularity.strategy.market.MarketCondition;
+import com.siberalt.singularity.strategy.market.MarketSeries;
 import com.siberalt.singularity.strategy.market.position.BaseEntryPriceCalculator;
 import com.siberalt.singularity.strategy.simulation.runner.AnalysisReport;
 import com.siberalt.singularity.strategy.simulation.runner.EffectivenessAnalyzer;
@@ -57,6 +61,7 @@ import com.siberalt.singularity.strategy.simulation.runner.StrategyResult;
 import com.siberalt.singularity.strategy.simulation.runner.SimulationBrokerFactory;
 import com.siberalt.singularity.strategy.simulation.runner.StrategyStarter;
 import com.siberalt.singularity.strategy.signal.*;
+import com.siberalt.singularity.strategy.signal.condition.SteepnessGate;
 import com.siberalt.singularity.strategy.signal.extreme.MaximinSignalSource;
 import com.siberalt.singularity.strategy.signal.level.KeyLevelsSignalSource;
 import com.siberalt.singularity.strategy.signal.level.SimpleLevelBasedSignalSource;
@@ -87,8 +92,15 @@ public class BasicTradeStrategySimulation {
     private final static boolean VWAP_RESET_DAILY = false;
 
     public static void main(String[] args) throws AbstractException, IOException, java.sql.SQLException {
-        Instant startTime = Instant.parse("2019-06-01T00:00:00Z");
-        Instant endTime = Instant.parse("2026-12-31T00:00:00Z");
+//        Instant startTime = Instant.parse("2019-06-01T00:00:00Z");
+//        Instant endTime = Instant.parse("2026-12-31T00:00:00Z");
+
+        Instant startTime = Instant.parse("2021-10-11T00:00:00Z");
+        Instant endTime = Instant.parse("2022-04-27T00:00:00Z");
+
+//        Instant startTime = Instant.parse("2024-05-20T00:00:00Z");
+//        Instant endTime = Instant.parse("2024-07-30T00:00:00Z");
+
         ConfigInterface configuration = new YamlConfig(
             Files.newInputStream(Paths.get("src/main/resources/app.yaml"))
         );
@@ -254,6 +266,17 @@ public class BasicTradeStrategySimulation {
         return calendar;
     }
 
+    /**
+     * Восходящий режим карты тренда стенда: дневная полоса DistanceBand над SMA(80) (ширина 2.5, сужение
+     * 5/5/1, отмена 0.3) смотрит вверх, и последний закрытый день не ближе 1 ATR(14) к средней.
+     */
+    private static MarketCondition upTrendRegime() {
+        MarketSeries curve = candles -> Sma.seriesOf(candles, 80, Candle::getCloseAsDouble);
+        DistanceBand band = new DistanceBand(curve, 2.5).setSlopeNarrowing(5, 5, 1).setReclaim((2.5 - 1) / 5);
+
+        return BandTrend.risingDaily(band, 480, 1);
+    }
+
     private static Strategy createLevelsStrategy(
         ReadOperationRepository readOperationRepository,
         ReadCandleRepository candleRepository,
@@ -269,7 +292,7 @@ public class BasicTradeStrategySimulation {
         // SignalSource priceChange = new PivotSlopeSignalSource(8);
         // SignalSource priceChange = new SlopeChangeSignalSource(120);
 
-        SignalSource priceChange = new SlopeChangeSignalSource(StretchPolicy.betweenPivots(new ZigZagExtremeLocator(6))).setFormula(SlopeChangeFormula.MIRROR);
+        SlopeChangeSignalSource priceChange = new SlopeChangeSignalSource(StretchPolicy.betweenPivots(new ZigZagExtremeLocator(6))).setFormula(SlopeChangeFormula.MIRROR);
 
         // Срок закрывает позицию под отсечку независимо от мнения выхода, и закрывает любую сторону:
         // направление позиции знает только сама обёртка. Окно по умолчанию - день покупки и день перед
@@ -277,10 +300,35 @@ public class BasicTradeStrategySimulation {
         // Выходов два, и порядок значит приоритет: отсечка обязательна, своё правило условно. Смешивать
         // их нельзя - половина выхода не выход, - поэтому AnyOf, а не взвешенный состав.
         SignalSource exit = new AnyOfSignalSource(
-            new ConditionalExitSignalSource(new ExDateWindow(dividends)),
+            new ConditionalExitSignalSource(new ExDateWindow(dividends), ConditionalExitSignalSource.Side.LONG),
             priceChange
         );
-        SignalSource entryExit = new EntryExitSignalSource(priceChange, exit);
+        // Не покупать на крутых отрезках: 0.133 ATR за бар - медиана крутизны по ликвидной трети до 2023-07.
+        // Продажи фильтр пропускает всегда. Замер - в javadoc SteepnessGate.
+//        SignalSource entryExit = new FilterSignalSource(
+//            new EntryExitSignalSource(priceChange, exit),
+//            new SteepnessGate(new SlopeSteepness(priceChange), 0.133)
+//        );
+
+//        SignalSource entryExit = new EntryExitSignalSource(priceChange, exit);
+
+        // UPFREE: запрет крутизны везде, кроме восходящего режима карты тренда стенда - сторона дневной
+        // полосы вверх и дальше 1 ATR от SMA(80). Режим читается на каждом баре, до запрета: дневные бары
+        // собираются из того, что прошло, и пропуск часа исказил бы день. На стенде: Сбербанк одним окном
+        // с 2019-10 +584.7 против фонда (голая MIRROR +489.4), но на ликвидной трети минус FLAT −12.7 ± 9.2.
+        MarketCondition upTrend = upTrendRegime();
+        SteepnessGate steepness = new SteepnessGate(new SlopeSteepness(priceChange), 0.133);
+        SignalSource entryExit = new FilterSignalSource(
+            new EntryExitSignalSource(priceChange, exit),
+            (candles, signal) -> upTrend.holds(candles) || steepness.holds(candles, signal)
+        );
+
+        // Продажа - через 24 часовых бара после сигнала, если кривизна не купила снова: после подтверждения
+        // разворота цена в первые часы отскакивает. В окне отсечки - сразу. Под окном баров: бары считаются
+        // вызовами. Задержка - над фильтром: над голой MIRROR она не помогает. Замер - в javadoc
+        // DelayedExitSignalSource.
+        SignalSource delayedExit = new DelayedExitSignalSource(entryExit, 24, 0.9)
+            .setImmediateWhen(new ExDateWindow(dividends));
 
         BasicTradeStrategy strategy = new BasicTradeStrategy(
             broker,
@@ -391,10 +439,10 @@ public class BasicTradeStrategySimulation {
         rsiChart.setPeriod(14);
         rsiChart.setInterval(CANDLE_INTERVAL);
         rsiChart.render(candles);
-        MacdChart macdChart = new MacdChart(1);
-        macdChart.setPeriods(12, 26, 9);
-        macdChart.setInterval(CANDLE_INTERVAL);
-        macdChart.render(candles);
+        VolatilityChart volatilityChart = new VolatilityChart(1);
+        volatilityChart.setPeriod(14);
+        volatilityChart.setInterval(CANDLE_INTERVAL);
+        volatilityChart.render(candles);
         Toolkit.getDefaultToolkit().beep();
     }
 

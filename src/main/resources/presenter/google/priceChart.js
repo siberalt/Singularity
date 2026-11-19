@@ -10,7 +10,7 @@ let volumeData = null;
 let labels = null;
 let rsi = null;
 let rsiData = null;
-let macdData = null;
+let volatilityData = null;
 let stepMinutes = 0;
 let span = '';
 let resizing = null;
@@ -32,12 +32,12 @@ const LEFT = 80;
 const RIGHT = 30;
 
 function start() {
-    Promise.all([load('PriceChart.json'), load('VolumeChart.json'), load('RsiChart.json'), load('MacdChart.json')])
-        .then(([price, volume, readings, macd]) => {
+    Promise.all([load('PriceChart.json'), load('VolumeChart.json'), load('RsiChart.json'), load('VolatilityChart.json')])
+        .then(([price, volume, readings, volatility]) => {
             priceData = price;
             volumeData = volume;
             rsiData = readings;
-            macdData = macd;
+            volatilityData = volatility;
             prepare();
             document.getElementById('zoom').addEventListener('change', render);
             // Перерисовка трёх картинок в тридцать тысяч пикселей занимает секунды, а событий изменения
@@ -106,8 +106,8 @@ function prepare() {
             + ' в PriceChart.json - графики построены с разным интервалом');
     }
 
-    if (macdData['data'].length !== priceData['data'].length) {
-        fail('в MacdChart.json ' + macdData['data'].length + ' точек против ' + priceData['data'].length
+    if (volatilityData['data'].length !== priceData['data'].length) {
+        fail('в VolatilityChart.json ' + volatilityData['data'].length + ' точек против ' + priceData['data'].length
             + ' в PriceChart.json - графики построены с разным интервалом');
     }
 
@@ -153,7 +153,7 @@ function render() {
 
     drawChart('price_chart', priceData, width, everyLabel, {vAxis: {textStyle: AXIS_TEXT, viewWindow: priceRange}});
     drawRsi(width, everyLabel);
-    drawChart('macd_chart', macdData, width, everyLabel, {vAxis: {textStyle: AXIS_TEXT}});
+    drawChart('volatility_chart', volatilityData, width, everyLabel, {vAxis: {textStyle: AXIS_TEXT}});
     // Объём измеряется миллионами штук, и полностью выписанное число съедает поле оси у всех трёх.
     drawChart('volume_chart', volumeData, width, everyLabel, {
         vAxis: {textStyle: AXIS_TEXT, format: 'short'},
