@@ -95,8 +95,8 @@ public class BasicTradeStrategySimulation {
 //        Instant startTime = Instant.parse("2019-06-01T00:00:00Z");
 //        Instant endTime = Instant.parse("2026-12-31T00:00:00Z");
 
-        Instant startTime = Instant.parse("2021-10-11T00:00:00Z");
-        Instant endTime = Instant.parse("2022-04-27T00:00:00Z");
+        Instant startTime = Instant.parse("2021-01-11T00:00:00Z");
+        Instant endTime = Instant.parse("2022-12-27T00:00:00Z");
 
 //        Instant startTime = Instant.parse("2024-05-20T00:00:00Z");
 //        Instant endTime = Instant.parse("2024-07-30T00:00:00Z");
@@ -299,6 +299,7 @@ public class BasicTradeStrategySimulation {
         // ним, потому что гэп приходит на следующий день, а заявка доходит через бар.
         // Выходов два, и порядок значит приоритет: отсечка обязательна, своё правило условно. Смешивать
         // их нельзя - половина выхода не выход, - поэтому AnyOf, а не взвешенный состав.
+        // Сигнал ноги (LegSlopeSignalSource) разбирается отдельно - в LegSlopeSimulation.
         SignalSource exit = new AnyOfSignalSource(
             new ConditionalExitSignalSource(new ExDateWindow(dividends), ConditionalExitSignalSource.Side.LONG),
             priceChange
@@ -327,8 +328,6 @@ public class BasicTradeStrategySimulation {
         // разворота цена в первые часы отскакивает. В окне отсечки - сразу. Под окном баров: бары считаются
         // вызовами. Задержка - над фильтром: над голой MIRROR она не помогает. Замер - в javadoc
         // DelayedExitSignalSource.
-        SignalSource delayedExit = new DelayedExitSignalSource(entryExit, 24, 0.9)
-            .setImmediateWhen(new ExDateWindow(dividends));
 
         BasicTradeStrategy strategy = new BasicTradeStrategy(
             broker,

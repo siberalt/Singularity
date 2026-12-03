@@ -2,11 +2,8 @@ package com.siberalt.singularity.strategy.market;
 
 import com.siberalt.singularity.broker.contract.service.market.request.CandleInterval;
 import com.siberalt.singularity.entity.candle.Candle;
-import com.siberalt.singularity.entity.candle.CandleAggregator;
+import com.siberalt.singularity.entity.candle.ClosedCandleAggregator;
 
-import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -32,21 +29,11 @@ import java.util.List;
  * стратегии строило бы каждый день заново.
  */
 public class ClosedBarsCoefficient implements MarketCoefficient {
-    private final CandleInterval interval;
-
-    private final int window;
+    private final ClosedCandleAggregator aggregator;
 
     private final MarketCoefficient delegate;
 
-    private final CandleAggregator aggregator = new CandleAggregator();
-
-    private final ArrayDeque<Candle> closed = new ArrayDeque<>();
-
-    private final List<Candle> openBar = new ArrayList<>();
-
-    private long openBucket = Long.MIN_VALUE;
-
-    private Instant lastSeen;
+    private List<Candle> lastRead;
 
     private double reading = Double.NaN;
 
@@ -56,56 +43,22 @@ public class ClosedBarsCoefficient implements MarketCoefficient {
      * @param delegate мера, читающая широкие бары
      */
     public ClosedBarsCoefficient(CandleInterval interval, int window, MarketCoefficient delegate) {
-        if (interval == null || interval == CandleInterval.UNSPECIFIED || interval == CandleInterval.MONTH) {
-            throw new IllegalArgumentException("Сворачивать можно только в интервал постоянной длины, получено "
-                + interval);
-        }
-
-        if (window < 1) {
-            throw new IllegalArgumentException("Окно хотя бы в один бар, получено " + window);
-        }
-
         if (delegate == null) {
             throw new IllegalArgumentException("Нужна мера, которой отдавать широкие бары");
         }
 
-        this.interval = interval;
-        this.window = window;
+        this.aggregator = new ClosedCandleAggregator(interval, window);
         this.delegate = delegate;
     }
 
     @Override
     public double of(List<Candle> lastCandles) {
-        boolean closedAny = false;
+        List<Candle> closed = aggregator.update(lastCandles);
 
-        for (Candle candle : lastCandles) {
-            if (lastSeen != null && !candle.getTime().isAfter(lastSeen)) {
-                continue;
-            }
-
-            lastSeen = candle.getTime();
-            long bucket = aggregator.bucketOf(candle, interval);
-
-            if (bucket != openBucket) {
-                if (!openBar.isEmpty()) {
-                    closed.addLast(aggregator.merge(openBar, interval));
-                    closedAny = true;
-
-                    if (closed.size() > window) {
-                        closed.removeFirst();
-                    }
-                }
-
-                openBar.clear();
-                openBucket = bucket;
-            }
-
-            openBar.add(candle);
-        }
-
-        // Пачка из многих баров - начальная история стратегии - читается один раз, по последнему.
-        if (closedAny) {
-            reading = delegate.of(List.copyOf(closed));
+        // Прогрев пачкой пересчитывает меру один раз по итоговому окну.
+        if (!closed.isEmpty() && closed != lastRead) {
+            reading = delegate.of(closed);
+            lastRead = closed;
         }
 
         return reading;
