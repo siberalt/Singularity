@@ -21,13 +21,17 @@ class AnchoredLegSlopeSignalSourceTest {
 
         assertEquals(Signal.NEUTRAL, source.calculate(bar(0, 100)));
         assertEquals(Signal.NEUTRAL, source.calculate(bar(1, 97)));
-        assertEquals(-1, source.calculate(bar(2, 94)).confidence());
+        Signal activation = source.calculate(bar(2, 94));
+        assertEquals(SignalType.POSITION_EXIT, activation.type());
+        assertEquals(-1, activation.confidence());
+        assertEquals(activation, source.calculate(bar(2, 94)));
         assertTrue(Double.isNaN(source.trackingSlope()));
 
         source.calculate(bar(3, 91));
-        assertEquals(-1, source.calculate(bar(4, 90)).confidence());
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(4, 90)).type());
         assertEquals(-3, source.trackingSlope(), 1e-12);
-        assertEquals(-1, source.calculate(bar(5, 92)).confidence());
+        assertEquals(Math.tanh(-3 / 0.5), source.calculate(bar(4, 90)).confidence(), 1e-12);
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(5, 92)).type());
         assertEquals(-2.6, source.trackingSlope(), 1e-12);
 
         assertEquals(Signal.NEUTRAL, source.calculate(bar(6, 95)));
@@ -40,9 +44,12 @@ class AnchoredLegSlopeSignalSourceTest {
 
         source.calculate(bar(0, 100));
         source.calculate(bar(1, 97));
-        assertEquals(-1, source.calculate(bar(2, 94)).confidence());
-        assertEquals(-1, source.calculate(bar(3, 94)).confidence());
-        assertEquals(-1, source.calculate(bar(4, 94)).confidence());
+        Signal activation = source.calculate(bar(2, 94));
+        assertEquals(SignalType.POSITION_EXIT, activation.type());
+        assertEquals(-1, activation.confidence());
+        assertEquals(activation, source.calculate(bar(2, 94)));
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(3, 94)).type());
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(4, 94)).type());
         assertEquals(Signal.NEUTRAL, source.calculate(bar(5, 96)));
         assertTrue(source.quiet(bar(5, 96)));
     }
@@ -65,7 +72,7 @@ class AnchoredLegSlopeSignalSourceTest {
         source.calculate(bar(1, 97));
         assertEquals(-1, source.calculate(bar(2, 97)).confidence());
         assertEquals(7, source.trackingSlope());
-        assertEquals(-1, source.calculate(bar(3, 97)).confidence());
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(3, 97)).type());
         assertTrue(Double.isNaN(source.trackingSlope()));
         assertEquals(Signal.NEUTRAL, source.calculate(bar(4, 97)));
     }
@@ -80,8 +87,11 @@ class AnchoredLegSlopeSignalSourceTest {
 
         source.calculate(bar(0, 100));
         source.calculate(bar(1, 97));
-        assertEquals(-1, source.calculate(bar(2, 94)).confidence());
-        assertEquals(-1, source.calculate(bar(3, 95.5)).confidence());
+        Signal activation = source.calculate(bar(2, 94));
+        assertEquals(SignalType.POSITION_EXIT, activation.type());
+        assertEquals(-1, activation.confidence());
+        assertEquals(activation, source.calculate(bar(2, 94)));
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(3, 95.5)).type());
         assertEquals(Signal.NEUTRAL, source.calculate(bar(4, 96)));
     }
 
@@ -103,5 +113,15 @@ class AnchoredLegSlopeSignalSourceTest {
         Instant time = Instant.parse("2024-01-01T00:00:00Z").plusSeconds(3600L * index);
         Quotation price = Quotation.of(close);
         return List.of(new Candle(1L, new TimePoint(index, time), price, price, price, price, 100));
+    }
+
+    @Test
+    void zeroConfidenceUpsideKeepsPriority() {
+        Signal upside = new Signal(0, 1).withType(SignalType.UPSIDE);
+        SignalSource any = new AnyOfSignalSource(candles -> upside, candles -> {
+            throw new AssertionError("UPSIDE should consume the bar");
+        });
+
+        assertEquals(upside, any.calculate(List.of()));
     }
 }

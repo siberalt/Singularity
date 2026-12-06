@@ -39,6 +39,7 @@ import com.siberalt.singularity.simulation.SimulationClock;
 import com.siberalt.singularity.strategy.Strategy;
 import com.siberalt.singularity.strategy.extreme.*;
 import com.siberalt.singularity.strategy.impl.BasicTradeStrategy;
+import com.siberalt.singularity.strategy.impl.quantity.SignalScaledQuantity;
 import com.siberalt.singularity.strategy.indicator.IncrementalRsi;
 import com.siberalt.singularity.strategy.indicator.Sma;
 import com.siberalt.singularity.strategy.indicator.Vwap;
@@ -312,17 +313,7 @@ public class BasicTradeStrategySimulation {
 //        );
 
 //        SignalSource entryExit = new EntryExitSignalSource(priceChange, exit);
-
-        // UPFREE: запрет крутизны везде, кроме восходящего режима карты тренда стенда - сторона дневной
-        // полосы вверх и дальше 1 ATR от SMA(80). Режим читается на каждом баре, до запрета: дневные бары
-        // собираются из того, что прошло, и пропуск часа исказил бы день. На стенде: Сбербанк одним окном
-        // с 2019-10 +584.7 против фонда (голая MIRROR +489.4), но на ликвидной трети минус FLAT −12.7 ± 9.2.
-        MarketCondition upTrend = upTrendRegime();
-        SteepnessGate steepness = new SteepnessGate(new SlopeSteepness(priceChange), 0.133);
-        SignalSource entryExit = new FilterSignalSource(
-            new EntryExitSignalSource(priceChange, exit),
-            (candles, signal) -> upTrend.holds(candles) || steepness.holds(candles, signal)
-        );
+        SignalSource entryExit = new EntryExitSignalSource(priceChange, exit).setSide(EntryExitSignalSource.Side.LONG);
 
         // Продажа - через 24 часовых бара после сигнала, если кривизна не купила снова: после подтверждения
         // разворота цена в первые часы отскакивает. В окне отсечки - сразу. Под окном баров: бары считаются
@@ -339,6 +330,7 @@ public class BasicTradeStrategySimulation {
             ),
             candleRepository
         );
+        strategy.setTradeQuantity(new SignalScaledQuantity());
         strategy.setLookbackCandles(60 * 24 * 300);
         strategy.setBuyThreshold(0.9);
         strategy.setSellThreshold(-0.9);

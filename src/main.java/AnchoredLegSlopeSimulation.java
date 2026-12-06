@@ -38,6 +38,7 @@ import com.siberalt.singularity.simulation.SimulationClock;
 import com.siberalt.singularity.strategy.Strategy;
 import com.siberalt.singularity.strategy.extreme.ZigZagExtremeLocator;
 import com.siberalt.singularity.strategy.impl.BasicTradeStrategy;
+import com.siberalt.singularity.strategy.impl.quantity.SignalScaledQuantity;
 import com.siberalt.singularity.strategy.indicator.Sma;
 import com.siberalt.singularity.strategy.market.*;
 import com.siberalt.singularity.strategy.signal.AggregatingSignalSource;
@@ -45,7 +46,6 @@ import com.siberalt.singularity.strategy.signal.AnchoredLegSlopeSignalSource;
 import com.siberalt.singularity.strategy.signal.AnyOfSignalSource;
 import com.siberalt.singularity.strategy.signal.ConditionalExitSignalSource;
 import com.siberalt.singularity.strategy.signal.EntryExitSignalSource;
-import com.siberalt.singularity.strategy.signal.FilterSignalSource;
 import com.siberalt.singularity.strategy.signal.Recovery;
 import com.siberalt.singularity.strategy.signal.Signal;
 import com.siberalt.singularity.strategy.signal.SignalSource;
@@ -175,7 +175,7 @@ public class AnchoredLegSlopeSimulation {
         SignalSource legSeen = candles -> {
             Signal signal = leg.calculate(candles);
 
-            LEG_STATE.put(candles.getLast().getTime(), signal.confidence());
+            LEG_STATE.put(candles.getLast().getTime(), leg.isActive() ? -1.0 : 0.0);
 
             return signal;
         };
@@ -184,8 +184,8 @@ public class AnchoredLegSlopeSimulation {
             new ConditionalExitSignalSource(new ExDateWindow(dividends), ConditionalExitSignalSource.Side.LONG),
             priceChange
         );
-        SignalSource entry = new FilterSignalSource(priceChange, candles -> legSeen.calculate(candles) == Signal.NEUTRAL);
-        SignalSource entryExit = new EntryExitSignalSource(entry, exit);
+        SignalSource entry = new AnyOfSignalSource(legSeen, priceChange);
+        SignalSource entryExit = new EntryExitSignalSource(entry, exit, 0.65).setSide(EntryExitSignalSource.Side.DUAL);
 
         BasicTradeStrategy strategy = new BasicTradeStrategy(
             broker,
@@ -194,6 +194,7 @@ public class AnchoredLegSlopeSimulation {
             new AggregatingSignalSource(CandleInterval.HOUR, new WindowSignalSource(entryExit, 300)),
             candleRepository
         );
+        strategy.setTradeQuantity(new SignalScaledQuantity());
         strategy.setLookbackCandles(60 * 24 * 300);
         strategy.setBuyThreshold(0.9);
         strategy.setSellThreshold(-0.9);

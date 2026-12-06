@@ -32,6 +32,11 @@ import com.siberalt.singularity.strategy.signal.Signal;
  */
 @FunctionalInterface
 public interface TradeQuantity {
+    /** Размер по уверенности сигнала с ограничением выхода открытой позицией. */
+    static TradeQuantity defaultSizing() {
+        return new PositionSignalQuantity(new SignalScaledQuantity());
+    }
+
     /**
      * @param direction куда идёт заявка; от этого зависит, из чего считать размер - из того, что счёт
      *                  может купить, или из того, что он держит

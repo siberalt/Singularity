@@ -98,7 +98,7 @@ class ExDateWindowTest {
             rulesExit
         );
 
-        assertEquals(SignalType.POSITION_EXIT,
+        assertEquals(SignalType.POSITION_EXIT_ANY,
             exits.calculate(barAt(MINE, "2024-06-09T10:00:00Z")).type());
         // Вне окна отвечает своё правило, и его ответ проходит как был.
         assertEquals(SignalType.UNSPECIFIED,

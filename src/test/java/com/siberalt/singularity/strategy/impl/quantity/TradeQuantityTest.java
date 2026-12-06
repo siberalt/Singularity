@@ -2,6 +2,7 @@ package com.siberalt.singularity.strategy.impl.quantity;
 
 import com.siberalt.singularity.broker.contract.service.order.request.OrderDirection;
 import com.siberalt.singularity.strategy.signal.Signal;
+import com.siberalt.singularity.strategy.signal.SignalType;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -16,6 +17,26 @@ class TradeQuantityTest {
     private static final TradeMoment MOMENT =
         new TradeMoment(1L, NOW, new Signal(1.0, 1.0));
     private static final TradeCapacity CAPACITY = TradeCapacity.of(1000, 400);
+
+    @Test
+    void filtersByExplicitPositionTypeAndPreservesTheDelegatedQuantity() {
+        List<SignalType> asked = new ArrayList<>();
+        TradeQuantity quantity = new PositionSignalQuantity((moment, capacity, direction) -> {
+            asked.add(moment.signal().type());
+            return direction.isBuy() ? 17 : 29;
+        });
+
+        for (SignalType type : SignalType.values()) {
+            var moment = new TradeMoment(1L, NOW, MOMENT.signal().withType(type));
+            boolean explicit = type == SignalType.POSITION_ENTRY || type == SignalType.POSITION_EXIT
+                || type == SignalType.POSITION_EXIT_ANY;
+            assertEquals(explicit ? 17 : 0, quantity.toBuy(moment, CAPACITY), type.name());
+            assertEquals(explicit ? 29 : 0, quantity.toSell(moment, CAPACITY), type.name());
+        }
+        assertEquals(List.of(SignalType.POSITION_ENTRY, SignalType.POSITION_ENTRY,
+            SignalType.POSITION_EXIT, SignalType.POSITION_EXIT,
+            SignalType.POSITION_EXIT_ANY, SignalType.POSITION_EXIT_ANY), asked);
+    }
 
     /** Реализуется один метод - значит контракт годится лямбдой, в том числе тест-дублем. */
     @Test

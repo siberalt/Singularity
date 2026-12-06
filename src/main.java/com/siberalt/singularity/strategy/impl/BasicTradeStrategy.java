@@ -11,7 +11,6 @@ import com.siberalt.singularity.entity.candle.ReadCandleRepository;
 import com.siberalt.singularity.event.subscription.Subscription;
 import com.siberalt.singularity.event.subscription.SubscriptionSpec;
 import com.siberalt.singularity.strategy.Strategy;
-import com.siberalt.singularity.strategy.impl.quantity.SignalScaledQuantity;
 import com.siberalt.singularity.strategy.impl.quantity.TradeCapacity;
 import com.siberalt.singularity.strategy.impl.quantity.TradeMoment;
 import com.siberalt.singularity.strategy.impl.quantity.TradeQuantity;
@@ -20,6 +19,7 @@ import com.siberalt.singularity.strategy.signal.SignalSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 public class BasicTradeStrategy implements Strategy {
@@ -35,7 +35,7 @@ public class BasicTradeStrategy implements Strategy {
     private int step = 5; // Process every 'step' candles
     private List<Candle> lastCandles;
     private Subscription subscription;
-    private TradeQuantity tradeQuantity = new SignalScaledQuantity();
+    private TradeQuantity tradeQuantity = TradeQuantity.defaultSizing();
 
     public BasicTradeStrategy(
         EventSubscriptionBrokerFacade broker,
@@ -93,7 +93,7 @@ public class BasicTradeStrategy implements Strategy {
      * lasting signal ask for a position rather than for another purchase every bar.
      */
     public BasicTradeStrategy setTradeQuantity(TradeQuantity tradeQuantity) {
-        this.tradeQuantity = tradeQuantity;
+        this.tradeQuantity = Objects.requireNonNull(tradeQuantity, "Требуется расчёт размера заявки");
         return this;
     }
 

@@ -69,24 +69,21 @@ class AnyOfSignalSourceTest {
         assertEquals(SignalType.POSITION_EXIT, chain.calculate(ANY_CANDLES).type());
     }
 
-    /**
-     * А посчитанный ноль список не обрывает: он никуда не указывает и ничего не велит, так что
-     * следующему есть что сказать. Это то же различие, что между молчанием и нулём.
-     */
     @Test
-    void walksPastAMeasuredZero() {
+    void countsAMeasuredZeroAsAnAnswer() {
+        Signal zero = new Signal(0, 0.8);
         SignalSource chain = new AnyOfSignalSource(
-            saying(new Signal(0, 0.8)),
+            saying(zero),
             saying(new Signal(-0.5, 1))
         );
 
-        assertEquals(-0.5, chain.calculate(ANY_CANDLES).confidence());
+        assertEquals(zero, chain.calculate(ANY_CANDLES));
     }
 
     @Test
     void staysSilentWhenNobodySpeaks() {
         assertEquals(Signal.NEUTRAL, new AnyOfSignalSource(
-            saying(Signal.NEUTRAL), saying(new Signal(0, 0))).calculate(ANY_CANDLES));
+            saying(Signal.NEUTRAL), saying(Signal.NEUTRAL)).calculate(ANY_CANDLES));
     }
 
     @Test

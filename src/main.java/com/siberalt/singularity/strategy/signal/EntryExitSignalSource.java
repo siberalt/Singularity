@@ -43,10 +43,17 @@ import java.util.List;
  * настройкой этого класса: {@link ConditionalExitSignalSource} над условием, и
  * {@link AnyOfSignalSource}, если выходов несколько. Раньше для этого был {@code setDeadline}, и нужен он
  * был по одной причине - делегат выдавал знак, не зная стороны открытой позиции, поэтому закрыть мог
- * только одну из них. С появлением {@link SignalType#closes()} делегату сторона не нужна: он говорит
+ * только одну из них. С {@link SignalType#POSITION_EXIT_ANY} делегату сторона не нужна: он говорит
  * «закрыть», а сторону берёт отсюда, где она и известна.
  */
 public class EntryExitSignalSource implements SignalSource {
+    /** Стороны, на которых разрешено открывать позицию. */
+    public enum Side {
+        LONG,
+        SHORT,
+        DUAL
+    }
+
     private final SignalSource entry;
 
     private final SignalSource exit;
@@ -55,6 +62,7 @@ public class EntryExitSignalSource implements SignalSource {
 
     private int maxWaitBars = Integer.MAX_VALUE;
 
+    private Side side = Side.DUAL;
 
     /** Which way the open position points, zero while there is none. */
     private double direction;
@@ -86,6 +94,16 @@ public class EntryExitSignalSource implements SignalSource {
         this(entry, exit, Double.MIN_VALUE);
     }
 
+    /** Ограничивает новые входы. По умолчанию разрешены обе стороны. */
+    public EntryExitSignalSource setSide(Side side) {
+        if (side == null) {
+            throw new IllegalArgumentException("Нужна разрешённая сторона входа");
+        }
+
+        this.side = side;
+        return this;
+    }
+
     /**
      * How many bars the exit delegate is given to speak before the position is closed anyway.
      * <p>
@@ -110,12 +128,12 @@ public class EntryExitSignalSource implements SignalSource {
     public Signal calculate(List<Candle> lastCandles) {
         if (direction != 0) {
             Signal signal = exit.calculate(lastCandles);
-            // Выход, назвавший себя выходом, освобождён от знака, но не от силы. Знак ему не нужен -
-            // сторону знает эта обёртка; а порог нужен ровно как всем остальным: слабая уверенность это
-            // шум, и типом она не перестаёт им быть. Нетипизированному выходу по-прежнему требуется и
-            // сила, и противоположный знак, потому что больше ему сказать нечем.
+            if (signal.type() == SignalType.UPSIDE) {
+                return signal;
+            }
             boolean strong = Math.abs(signal.confidence()) >= minSignal;
-            boolean closes = strong && (signal.type().closes() || direction * signal.confidence() < 0);
+            boolean closes = strong && (signal.type() == SignalType.POSITION_EXIT_ANY
+                || direction * signal.confidence() < 0);
 
             waited++;
 
@@ -134,11 +152,24 @@ public class EntryExitSignalSource implements SignalSource {
 
         Signal signal = entry.calculate(lastCandles);
 
-        if (Math.abs(signal.confidence()) < minSignal) {
+        if (signal.type() == SignalType.POSITION_EXIT_ANY) {
             return Signal.NEUTRAL;
         }
 
-        direction = Math.signum(signal.confidence());
+        if (signal.type() == SignalType.UPSIDE || signal.type().closes()) {
+            return signal;
+        }
+
+        double confidence = signal.confidence();
+        if (
+            Math.abs(confidence) < minSignal
+            || (side == Side.LONG && confidence < 0)
+            || (side == Side.SHORT && confidence > 0)
+        ) {
+            return Signal.NEUTRAL;
+        }
+
+        direction = Math.signum(confidence);
         waited = 0;
 
         return signal;

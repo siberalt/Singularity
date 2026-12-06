@@ -26,12 +26,8 @@ package com.siberalt.singularity.strategy.signal;
  * Поэтому эти два значения - для тех, кто <b>является</b> стопом или целью по построению: трейлинг-стоп,
  * уровень фиксации. Остальным выходам место в {@code POSITION_EXIT}.
  *
- * <h2>Чего тип пока не делает</h2>
- * {@link com.siberalt.singularity.strategy.impl.BasicTradeStrategy} по-прежнему решает по
- * {@link Signal#confidence()} и своим порогам, а тип не читает. Значит типизированный выход, у которого
- * {@code confidence} порога не достигает, сегодня ничего не сделает - словарь появился, а действие по нему
- * ещё нет. До того, как стратегия научится читать тип, закрывающий сигнал обязан вдобавок несть
- * {@code confidence}, переходящий порог продажи, ровно как раньше.
+ * {@link com.siberalt.singularity.strategy.impl.BasicTradeStrategy} применяет пороги уверенности к торговым
+ * сигналам, ограничивает выход размером открытой позиции и пропускает состояния рынка без заявки.
  */
 public enum SignalType {
     /** Сказать нечего - {@link Signal#NEUTRAL}. Не «нулевая сила», а «на этом баре мнения нет». */
@@ -40,9 +36,15 @@ public enum SignalType {
     /** Есть мнение о направлении, но не о позиции: источник не знает, держите вы что-нибудь или нет. */
     UNSPECIFIED,
 
+    /** Состояние рынка, которое занимает приоритет в AnyOf и само не выставляет заявку. */
+    UPSIDE,
+
     POSITION_ENTRY,
 
     POSITION_EXIT,
+
+    /** Закрыть любую сторону. Знак сделки определяет компонент, который знает позицию. */
+    POSITION_EXIT_ANY,
 
     /** Выход, про который источник знает, что закрывает прибыль - цель, уровень фиксации. */
     TAKE_PROFIT,
@@ -55,8 +57,8 @@ public enum SignalType {
         return this == POSITION_ENTRY;
     }
 
-    /** Закрывает ли - любым из трёх способов. Спрашивать надо так, а не сравнением с одним значением. */
+    /** Закрывает ли позицию. */
     public boolean closes() {
-        return this == POSITION_EXIT || this == TAKE_PROFIT || this == STOP_LOSS;
+        return this == POSITION_EXIT || this == POSITION_EXIT_ANY || this == TAKE_PROFIT || this == STOP_LOSS;
     }
 }

@@ -18,10 +18,7 @@ import java.util.List;
  * стоит что-то, считающее бары
  * ({@link FixedReverserSignalSource}, {@link EntryExitSignalSource} меряют удержание вызовами).
  * <p>
- * <b>Что считается ответом.</b> Либо уверенность не ноль, либо тип закрывающий. Посчитанный ноль -
- * «ни туда ни сюда» - ответом не считается и список не обрывает: он никуда не указывает и ничего не
- * велит, так что следующему источнику есть что сказать. Это то же различие, которое ввёл
- * {@link SignalType}: молчание и ноль - не одно и то же, но ни одно из них не является распоряжением.
+ * Следующий источник спрашивается только после {@link SignalType#NONE}.
  */
 public class AnyOfSignalSource implements SignalSource {
     private final List<SignalSource> sources;
@@ -54,7 +51,7 @@ public class AnyOfSignalSource implements SignalSource {
         for (SignalSource source : sources) {
             Signal reading = source.calculate(lastCandles);
 
-            if (reading.confidence() != 0 || reading.type().closes()) {
+            if (reading.type() != SignalType.NONE) {
                 return reading;
             }
         }

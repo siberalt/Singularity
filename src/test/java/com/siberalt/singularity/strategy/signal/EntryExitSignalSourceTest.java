@@ -56,6 +56,24 @@ class EntryExitSignalSourceTest {
     }
 
     @Test
+    void longModeSkipsShortEntriesAndStillClosesLongs() {
+        var calculator = new EntryExitSignalSource(
+            new Scripted(of(-1), of(1), of(-1)), new Scripted(of(-1)))
+            .setSide(EntryExitSignalSource.Side.LONG);
+
+        assertEquals(List.of(Signal.NEUTRAL, of(1), closing(-1), Signal.NEUTRAL), run(calculator, 4));
+    }
+
+    @Test
+    void shortModeSkipsLongEntriesAndStillClosesShorts() {
+        var calculator = new EntryExitSignalSource(
+            new Scripted(of(1), of(-1), of(1)), new Scripted(of(1)))
+            .setSide(EntryExitSignalSource.Side.SHORT);
+
+        assertEquals(List.of(Signal.NEUTRAL, of(-1), closing(1), Signal.NEUTRAL), run(calculator, 4));
+    }
+
+    @Test
     void should_PassTheEntrySignalThrough_WhenItFires() {
         var calculator = new EntryExitSignalSource(new Scripted(new Signal(0.8, 0.5)),
             new Scripted(Signal.NEUTRAL));
@@ -78,6 +96,16 @@ class EntryExitSignalSourceTest {
             new Scripted(of(1)));
 
         assertEquals(List.of(of(-1), closing(1)), run(calculator, 2));
+    }
+
+    @Test
+    void typedExitMustPointAgainstTheOpenPosition() {
+        for (double side : new double[]{-1, 1}) {
+            var calculator = new EntryExitSignalSource(new Scripted(of(side)),
+                new Scripted(closing(side), closing(-side)));
+
+            assertEquals(List.of(of(side), Signal.NEUTRAL, closing(-side)), run(calculator, 3));
+        }
     }
 
     @Test

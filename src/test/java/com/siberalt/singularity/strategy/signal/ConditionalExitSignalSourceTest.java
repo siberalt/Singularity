@@ -36,7 +36,7 @@ class ConditionalExitSignalSourceTest {
     void closesEitherSideByDefault() {
         ConditionalExitSignalSource exit = new ConditionalExitSignalSource(candles -> true);
 
-        assertEquals(SignalType.POSITION_EXIT, exit.calculate(ANY_CANDLES).type());
+        assertEquals(SignalType.POSITION_EXIT_ANY, exit.calculate(ANY_CANDLES).type());
         assertEquals(-1, closingAfter(1, ConditionalExitSignalSource.Side.ANY).confidence());
         assertEquals(1, closingAfter(-1, ConditionalExitSignalSource.Side.ANY).confidence());
     }

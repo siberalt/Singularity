@@ -21,7 +21,7 @@ import java.util.function.ToDoubleFunction;
  * The recovery low and clock start at activation.
  */
 public final class AnchoredLegSlopeSignalSource implements SignalSource {
-    private static final Signal SELL = new Signal(-1, 1);
+    private static final Signal EXIT = new Signal(SignalType.POSITION_EXIT, -1, 1, Signal.UNDEFINED_SHARE);
 
     private final ClosedBars closedBars;
     private final VolatilityCalculator volatility;
@@ -32,6 +32,7 @@ public final class AnchoredLegSlopeSignalSource implements SignalSource {
     private final Recovery recovery;
 
     private Instant lastSeen;
+    private Signal lastSignal = Signal.NEUTRAL;
     private int anchor = -1;
     private int activationBar;
     private boolean armed = true;
@@ -79,15 +80,30 @@ public final class AnchoredLegSlopeSignalSource implements SignalSource {
     @Override
     public Signal calculate(List<Candle> candles) {
         if (!candles.isEmpty() && (lastSeen == null || candles.getLast().getTime().isAfter(lastSeen))) {
+            boolean wasActive = anchor >= 0;
             lastSeen = candles.getLast().getTime();
             update(candles);
+            if (anchor < 0) {
+                lastSignal = Signal.NEUTRAL;
+            } else if (!wasActive) {
+                lastSignal = EXIT;
+            } else {
+                double slope = trackingSlope();
+                double confidence = Double.isNaN(slope) ? 0 : Math.tanh(slope / threshold);
+                lastSignal = new Signal(SignalType.UPSIDE, confidence, 1, Signal.UNDEFINED_SHARE);
+            }
         }
 
-        return anchor >= 0 ? SELL : Signal.NEUTRAL;
+        return lastSignal;
     }
 
     public boolean quiet(List<Candle> candles) {
-        return calculate(candles) == Signal.NEUTRAL;
+        calculate(candles);
+        return !isActive();
+    }
+
+    public boolean isActive() {
+        return anchor >= 0;
     }
 
     /** Releases when the close reaches the activation price plus this many current ATRs. */
