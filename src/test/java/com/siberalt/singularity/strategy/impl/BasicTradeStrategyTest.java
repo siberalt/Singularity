@@ -122,6 +122,22 @@ class BasicTradeStrategyTest {
     }
 
     @Test
+    void ignoresUpsideOfEitherSignBeforeSizing() {
+        Candle candle = Candle.of(Instant.parse("2023-01-01T00:00:00Z"), 2L, 100L, 25);
+        NewCandleEvent tick = new NewCandleEvent("instrumentId", candle);
+        when(candleRepository.findBeforeOrEqual(anyLong(), any(), anyLong())).thenReturn(List.of(candle));
+        when(signalSource.calculate(anyList())).thenReturn(
+            new Signal(-1, 1).withType(SignalType.UPSIDE), new Signal(1, 1).withType(SignalType.UPSIDE));
+        strategy.setStep(1).setTradeQuantity((moment, capacity, direction) -> {
+            throw new AssertionError("UPSIDE дошёл до расчёта лотов");
+        });
+
+        strategy.handleNewCandle(tick, subscription);
+        strategy.handleNewCandle(tick, subscription);
+        verifyNoInteractions(broker);
+    }
+
+    @Test
     void ignoresUpsideAndDoesNotBuyToCloseAnAbsentShort() throws AbstractException {
         Candle candle = Candle.of(Instant.parse("2023-01-01T00:00:00Z"), 2L, 100L, 25);
         when(event.getInstrumentUid()).thenReturn("instrumentId");

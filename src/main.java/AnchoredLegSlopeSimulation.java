@@ -38,7 +38,7 @@ import com.siberalt.singularity.simulation.SimulationClock;
 import com.siberalt.singularity.strategy.Strategy;
 import com.siberalt.singularity.strategy.extreme.ZigZagExtremeLocator;
 import com.siberalt.singularity.strategy.impl.BasicTradeStrategy;
-import com.siberalt.singularity.strategy.impl.quantity.SignalScaledQuantity;
+import com.siberalt.singularity.strategy.impl.quantity.FullLongQuantity;
 import com.siberalt.singularity.strategy.indicator.Sma;
 import com.siberalt.singularity.strategy.market.*;
 import com.siberalt.singularity.strategy.signal.AggregatingSignalSource;
@@ -185,7 +185,7 @@ public class AnchoredLegSlopeSimulation {
             priceChange
         );
         SignalSource entry = new AnyOfSignalSource(legSeen, priceChange);
-        SignalSource entryExit = new EntryExitSignalSource(entry, exit, 0.65).setSide(EntryExitSignalSource.Side.DUAL);
+        SignalSource entryExit = new EntryExitSignalSource(entry, exit, 0.65).setSide(EntryExitSignalSource.Side.LONG);
 
         BasicTradeStrategy strategy = new BasicTradeStrategy(
             broker,
@@ -194,10 +194,10 @@ public class AnchoredLegSlopeSimulation {
             new AggregatingSignalSource(CandleInterval.HOUR, new WindowSignalSource(entryExit, 300)),
             candleRepository
         );
-        strategy.setTradeQuantity(new SignalScaledQuantity());
+        strategy.setTradeQuantity(new FullLongQuantity());
         strategy.setLookbackCandles(60 * 24 * 300);
-        strategy.setBuyThreshold(0.9);
-        strategy.setSellThreshold(-0.9);
+        strategy.setBuyThreshold(0.65);
+        strategy.setSellThreshold(-0.65);
         strategy.setStep(1);
 
         return strategy;

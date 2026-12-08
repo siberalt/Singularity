@@ -16,6 +16,7 @@ import com.siberalt.singularity.strategy.impl.quantity.TradeMoment;
 import com.siberalt.singularity.strategy.impl.quantity.TradeQuantity;
 import com.siberalt.singularity.strategy.observer.Observer;
 import com.siberalt.singularity.strategy.signal.SignalSource;
+import com.siberalt.singularity.strategy.signal.SignalType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -152,6 +153,10 @@ public class BasicTradeStrategy implements Strategy {
         if (!lastCandles.isEmpty() && lastCandles.size() % step == 0) {
             var signal = signalSource.calculate(lastCandles);
             lastCandles.clear();
+
+            if (signal.type() == SignalType.UPSIDE) {
+                return;
+            }
 
             TradeMoment moment = new TradeMoment(
                 event.getCandle().instrumentId(),

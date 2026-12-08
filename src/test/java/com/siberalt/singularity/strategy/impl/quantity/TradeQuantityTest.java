@@ -19,6 +19,18 @@ class TradeQuantityTest {
     private static final TradeCapacity CAPACITY = TradeCapacity.of(1000, 400);
 
     @Test
+    void fullLongTradesAllAvailableLotsAtPartialConfidence() {
+        TradeQuantity quantity = new FullLongQuantity();
+        TradeMoment buy = new TradeMoment(1L, NOW, new Signal(0.65, 1));
+        TradeMoment sell = new TradeMoment(1L, NOW, new Signal(-0.65, 1));
+
+        assertEquals(1000, quantity.toBuy(buy, CAPACITY));
+        assertEquals(400, quantity.toSell(sell, CAPACITY));
+        assertEquals(0, quantity.toSell(sell, TradeCapacity.of(1000, 0)));
+        assertEquals(0, quantity.toSell(sell, TradeCapacity.of(1000, -20)));
+    }
+
+    @Test
     void filtersByExplicitPositionTypeAndPreservesTheDelegatedQuantity() {
         List<SignalType> asked = new ArrayList<>();
         TradeQuantity quantity = new PositionSignalQuantity((moment, capacity, direction) -> {
