@@ -32,9 +32,9 @@ import com.siberalt.singularity.strategy.signal.Signal;
  */
 @FunctionalInterface
 public interface TradeQuantity {
-    /** Размер по уверенности сигнала с ограничением выхода открытой позицией. */
+    /** Размер по уверенности сигнала или по явно заданной доле. */
     static TradeQuantity defaultSizing() {
-        return new PositionSignalQuantity(new SignalScaledQuantity());
+        return new SignalScaledQuantity();
     }
 
     /**

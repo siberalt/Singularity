@@ -4,7 +4,9 @@ import com.siberalt.singularity.broker.contract.execution.EventSubscriptionBroke
 import com.siberalt.singularity.broker.contract.simulation.SimulationBroker;
 import com.siberalt.singularity.broker.contract.service.order.CommissionTransactionSpecProvider;
 import com.siberalt.singularity.broker.contract.service.order.commission.CommissionPolicy;
+import com.siberalt.singularity.broker.contract.service.margin.FundingPolicy;
 import com.siberalt.singularity.broker.impl.mock.factory.DefaultEventOrderServiceFactory;
+import com.siberalt.singularity.broker.impl.mock.factory.AccountSettlementFactory;
 import com.siberalt.singularity.broker.impl.mock.factory.MockServicesFactory;
 import com.siberalt.singularity.entity.candle.ReadCandleRepository;
 import com.siberalt.singularity.entity.instrument.InstrumentIdResolver;
@@ -38,6 +40,7 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
     public static final Duration DEFAULT_EXECUTION_LATENCY = Duration.ofMinutes(1);
 
     private final NewCandleSubscriptionManager subscriptionManager;
+    private final ScheduledAccountSettlement scheduledSettlement;
 
     public EventMockBroker(
         ReadCandleRepository candleRepository,
@@ -125,6 +128,23 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
         DefaultEventOrderServiceFactory orderServiceFactory,
         Duration executionLatency
     ) {
+        this(candleRepository, instrumentIds, instrumentRepository, orderRepository, operationRepository, clock,
+            commissionRatio, id, orderServiceFactory, executionLatency, null);
+    }
+
+    private EventMockBroker(
+        ReadCandleRepository candleRepository,
+        InstrumentIdResolver instrumentIds,
+        ReadInstrumentRepository instrumentRepository,
+        OrderRepository orderRepository,
+        OperationRepository operationRepository,
+        Clock clock,
+        double commissionRatio,
+        String id,
+        DefaultEventOrderServiceFactory orderServiceFactory,
+        Duration executionLatency,
+        AccountSettlementFactory settlementFactory
+    ) {
         super(
             candleRepository,
             instrumentIds,
@@ -134,9 +154,12 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
             clock,
             commissionRatio,
             id,
-            new MockServicesFactory().orderServiceFactory(orderServiceFactory)
+            new MockServicesFactory().orderServiceFactory(orderServiceFactory),
+            settlementFactory
         );
         orderService.setExecutionLatency(executionLatency);
+        AccountSettlement settlement = orderService.getAccountSettlement();
+        scheduledSettlement = settlement == null ? null : new ScheduledAccountSettlement(getUserService(), settlement);
         // Resolved when the simulation starts, not here - instruments are often registered after
         // the broker is built.
         this.subscriptionManager = new NewCandleSubscriptionManager(
@@ -171,6 +194,9 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
      */
     @Override
     public Collection<SimulationUnit> getSimulationUnits() {
+        if (scheduledSettlement != null) {
+            return List.of(scheduledSettlement, getPendingOrderHandler(), subscriptionManager);
+        }
         return List.of(getPendingOrderHandler(), subscriptionManager);
     }
 
@@ -197,6 +223,7 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
         protected double commissionRatio = DEFAULT_COMMISSION_RATIO;
         protected DefaultEventOrderServiceFactory orderServiceFactory = new DefaultEventOrderServiceFactory();
         protected Duration executionLatency = DEFAULT_EXECUTION_LATENCY;
+        private AccountSettlementFactory settlementFactory;
         protected final ReadCandleRepository candleRepository;
         protected final InstrumentIdResolver instrumentIds;
         protected final ReadInstrumentRepository instrumentRepository;
@@ -249,6 +276,19 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
             return this;
         }
 
+        public Builder setAccountSettlement(AccountSettlement settlement) {
+            return setAccountSettlementFactory((operations, instruments, orders) -> settlement);
+        }
+
+        public Builder setAccountSettlementFactory(AccountSettlementFactory settlementFactory) {
+            this.settlementFactory = settlementFactory;
+            return this;
+        }
+
+        public Builder setMarginSettlement(FundingPolicy moneyFunding, FundingPolicy stockFunding, boolean callsMargin) {
+            return setAccountSettlementFactory(MarginSettlement.factory(moneyFunding, stockFunding, callsMargin));
+        }
+
         /**
          * How long an order takes to reach the market, one bar by default. Lower it only for a
          * test that needs a fill it can read straight off the response; a run that lowers it is
@@ -270,7 +310,8 @@ public class EventMockBroker extends MockBroker implements EventSubscriptionBrok
                 commissionRatio,
                 id,
                 orderServiceFactory,
-                executionLatency
+                executionLatency,
+                settlementFactory
             );
         }
     }

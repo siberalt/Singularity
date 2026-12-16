@@ -14,6 +14,7 @@ import com.siberalt.singularity.broker.contract.service.order.request.OrderDirec
 import com.siberalt.singularity.broker.contract.service.order.request.OrderType;
 import com.siberalt.singularity.broker.contract.value.money.Money;
 import com.siberalt.singularity.broker.contract.value.quotation.Quotation;
+import com.siberalt.singularity.broker.impl.mock.factory.AccountSettlementFactory;
 import com.siberalt.singularity.entity.candle.Candle;
 import com.siberalt.singularity.entity.candle.CandlePriceField;
 import com.siberalt.singularity.entity.candle.ComparisonOperator;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,21 +57,21 @@ public class EventMockBrokerOrderServiceTest extends AbstractMockOrderServiceTes
         ReadInstrumentRepository instrumentStorage,
         OrderRepository orderRepository,
         OperationRepository operationRepository,
-        Clock clock
+        Clock clock,
+        AccountSettlementFactory settlementFactory
     ) {
         // No latency here: these tests are about what posting an order does, and they read the
         // fill off the response. The one bar EventMockBroker defaults to is there to stop a
         // strategy trading inside a bar it has already seen, which is a question about running a
         // simulation and not about the order service. Latency itself is covered by its own test.
-        EventMockBroker broker = new EventMockBroker(
+        EventMockBroker broker = EventMockBroker.builder(
             candleStorage,
             instrumentIds,
             instrumentStorage,
             orderRepository,
             operationRepository,
-            clock,
-            Duration.ZERO
-        );
+            clock
+        ).setExecutionLatency(Duration.ZERO).setAccountSettlementFactory(settlementFactory).build();
         eventObserver = new EventObserver();
         broker.getPendingOrderHandler().observeEventsBy(eventObserver);
 
@@ -327,6 +329,13 @@ public class EventMockBrokerOrderServiceTest extends AbstractMockOrderServiceTes
         Candle secondBar = createCandle(currentTime.plus(Duration.ofMinutes(1)), 10, 15, 5, 10, 100);
         Candle thirdBar = createCandle(currentTime.plus(Duration.ofMinutes(2)), 10, 15, 5, 10, 100);
 
+        var positionsBeforeFill = new ArrayList<Long>();
+        openBroker((operations, instruments, orders) -> (account, now, trigger) -> {
+            if (trigger == AccountSettlement.Trigger.BEFORE_FILL) {
+                positionsBeforeFill.add(freePositionLots());
+            }
+            return new SettlementResult(List.of(), List.of(), Optional.empty());
+        });
         orderService.getLiquidityModel().setInfiniteLiquidity(false).setParticipationRate(0.1);
         addMoney(Quotation.of(100000));
         when(candleStorage.findAfterOrEqual(eq(idOf(config.getInstrument().getUid())), any(), eq(1L)))
@@ -349,6 +358,7 @@ public class EventMockBrokerOrderServiceTest extends AbstractMockOrderServiceTes
         assertEquals(30, stateOf(posted).getLotsExecuted());
         assertEquals(ExecutionStatus.FILL, stateOf(posted).getExecutionStatus());
         assertEquals(30, freePositionLots());
+        assertEquals(List.of(0L, 10L, 20L), positionsBeforeFill);
 
         // One order, but three separate trades - each bar it actually traded against.
         List<Operation> trades = operationRepository.getByAccountId(testAccount.getId(), TimeRange.MAX)

@@ -39,6 +39,9 @@ public record Signal(SignalType type, double confidence, double strength, double
     public static final Signal NEUTRAL =
         new Signal(SignalType.NONE, 0, 0, UNDEFINED_SHARE);
 
+    public static final Signal SHORT_ENTRY = new Signal(SignalType.POSITION_ENTRY, -1, 1, UNDEFINED_SHARE);
+    public static final Signal SHORT_EXIT = new Signal(SignalType.POSITION_EXIT, 1, 1, UNDEFINED_SHARE);
+
     public Signal {
         if (type == null) {
             throw new IllegalArgumentException("Сигнал без типа: о чём он, знать обязательно");

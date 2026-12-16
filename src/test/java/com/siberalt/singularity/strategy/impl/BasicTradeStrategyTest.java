@@ -157,6 +157,27 @@ class BasicTradeStrategyTest {
     }
 
     @Test
+    void capsTypedExitsEvenWithACustomQuantity() throws AbstractException {
+        Candle candle = Candle.of(Instant.parse("2023-01-01T00:00:00Z"), 2L, 100L, 25);
+        NewCandleEvent tick = new NewCandleEvent("instrumentId", candle);
+        when(candleRepository.findBeforeOrEqual(anyLong(), any(), anyLong())).thenReturn(List.of(candle));
+        when(signalSource.calculate(anyList())).thenReturn(
+            Signal.SHORT_EXIT, Signal.SHORT_EXIT, new Signal(-1, 1).withType(SignalType.POSITION_EXIT));
+        when(broker.getPositionSize("accountId", "instrumentId")).thenReturn(12L, -8L, 12L);
+        strategy.setStep(1).setTradeQuantity((moment, capacity, direction) -> 100);
+
+        strategy.handleNewCandle(tick, subscription);
+        verify(broker, never()).buyBestPrice(any(), any(), anyLong());
+        strategy.handleNewCandle(tick, subscription);
+        strategy.handleNewCandle(tick, subscription);
+
+        verify(broker).buyBestPrice("accountId", "instrumentId", 8L);
+        verify(broker).sellBestPrice("accountId", "instrumentId", 12L);
+        verify(broker, times(1)).buyBestPrice(any(), any(), anyLong());
+        verify(broker, times(1)).sellBestPrice(any(), any(), anyLong());
+    }
+
+    @Test
     void closesEitherBrokerPositionThroughTheTypedQuantityFilter() throws AbstractException {
         Candle candle = Candle.of(Instant.parse("2023-01-01T00:00:00Z"), 2L, 100L, 25);
         when(event.getInstrumentUid()).thenReturn("instrumentId");

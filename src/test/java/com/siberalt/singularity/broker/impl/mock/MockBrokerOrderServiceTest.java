@@ -4,6 +4,8 @@ import com.siberalt.singularity.broker.contract.service.exception.AbstractExcept
 import com.siberalt.singularity.broker.contract.service.exception.ErrorCode;
 import com.siberalt.singularity.broker.contract.service.exception.UnimplementedException;
 import com.siberalt.singularity.broker.contract.service.order.request.OrderType;
+import com.siberalt.singularity.broker.impl.mock.factory.AccountSettlementFactory;
+import com.siberalt.singularity.broker.impl.mock.factory.MockServicesFactory;
 import com.siberalt.singularity.broker.contract.value.quotation.Quotation;
 import com.siberalt.singularity.entity.candle.Candle;
 import com.siberalt.singularity.entity.candle.ReadCandleRepository;
@@ -30,9 +32,11 @@ public class MockBrokerOrderServiceTest extends AbstractMockOrderServiceTest {
         ReadInstrumentRepository instrumentStorage,
         OrderRepository orderRepository,
         OperationRepository operationRepository,
-        Clock clock
+        Clock clock,
+        AccountSettlementFactory settlementFactory
     ) {
-        return new MockBroker(candleStorage, instrumentIds, instrumentStorage, orderRepository, operationRepository, clock);
+        return new MockBroker(candleStorage, instrumentIds, instrumentStorage, orderRepository, operationRepository, clock,
+            MockBroker.DEFAULT_COMMISSION_RATIO, MockBroker.DEFAULT_ID, new MockServicesFactory(), settlementFactory);
     }
 
     @Test

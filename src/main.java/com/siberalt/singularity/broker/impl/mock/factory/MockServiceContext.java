@@ -24,6 +24,7 @@ public record MockServiceContext(
     ReadInstrumentRepository instrumentRepository,
     OrderRepository orderRepository,
     OperationRepository operationRepository,
-    double commissionRatio
+    double commissionRatio,
+    AccountSettlementFactory settlementFactory
 ) {
 }

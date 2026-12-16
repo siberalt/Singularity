@@ -19,6 +19,7 @@ import com.siberalt.singularity.broker.contract.service.user.Account;
 import com.siberalt.singularity.broker.contract.service.user.AccountType;
 import com.siberalt.singularity.broker.contract.service.margin.FixedRateFunding;
 import com.siberalt.singularity.broker.contract.service.margin.FundingPolicy;
+import com.siberalt.singularity.broker.impl.mock.factory.AccountSettlementFactory;
 import com.siberalt.singularity.broker.contract.service.margin.MarginPolicy;
 import com.siberalt.singularity.broker.contract.service.margin.MarginRequirement;
 import com.siberalt.singularity.broker.contract.value.money.Money;
@@ -96,7 +97,12 @@ public abstract class AbstractMockOrderServiceTest {
         clock = mock(Clock.class);
         when(clock.currentTime()).thenReturn(currentTime);
 
-        broker = createBroker(candleStorage, uid -> java.util.OptionalLong.of(idOf(uid)), instrumentStorage, orderRepository, operationRepository, clock);
+        openBroker(null);
+    }
+
+    protected void openBroker(AccountSettlementFactory settlementFactory) {
+        broker = createBroker(candleStorage, uid -> java.util.OptionalLong.of(idOf(uid)), instrumentStorage,
+            orderRepository, operationRepository, clock, settlementFactory);
         testAccount = broker.getUserService().openAccount(
             "testAccount",
             AccountType.ORDINARY,
@@ -112,7 +118,8 @@ public abstract class AbstractMockOrderServiceTest {
         ReadInstrumentRepository instrumentStorage,
         OrderRepository orderRepository,
         OperationRepository operationRepository,
-        Clock clock
+        Clock clock,
+        AccountSettlementFactory settlementFactory
     );
 
     @Test
@@ -619,11 +626,9 @@ public abstract class AbstractMockOrderServiceTest {
         long lot = config.getInstrument().getLot();
         String currency = config.getInstrument().getCurrency();
 
-        broker.getOrderService().setMarginPolicy(instrument -> MarginRequirement.of(0.2));
         // 100% годовых, чтобы счёт был виден на глаз, и без маржин-колла: проверяем начисление отдельно.
-        broker.getOrderService()
-            .settleWith(new FixedRateFunding(1.0), new FixedRateFunding(1.0))
-            .setCallsMargin(false);
+        openBroker(MarginSettlement.factory(new FixedRateFunding(1.0), new FixedRateFunding(1.0), false));
+        broker.getOrderService().setMarginPolicy(instrument -> MarginRequirement.of(0.2));
         addMoney(Quotation.of(1000));
         assertBuyFilled(validCandle, OrderType.MARKET, 300 / lot, validCandle.close());
 
@@ -634,7 +639,8 @@ public abstract class AbstractMockOrderServiceTest {
 
         // Год вперёд: заём под 100% годовых должен стоить ровно столько же, сколько занято.
         when(clock.currentTime()).thenReturn(currentTime.plus(java.time.Duration.ofDays(365)));
-        broker.getOrderService().getMarginSettlement().settle(testAccount.getId(), currency);
+        broker.getOrderService().getAccountSettlement()
+            .settle(testAccount, clock.currentTime(), AccountSettlement.Trigger.WINDOW_END);
 
         double after = broker.getOperationsService()
             .getAvailableMoney(testAccount.getId(), currency).getQuotation().toDouble();
@@ -647,12 +653,13 @@ public abstract class AbstractMockOrderServiceTest {
     public void testMarginAccountChargesNothingWithoutALoan() throws AbstractException {
         String currency = config.getInstrument().getCurrency();
 
+        openBroker(MarginSettlement.factory(new FixedRateFunding(1.0), new FixedRateFunding(1.0), true));
         broker.getOrderService().setMarginPolicy(instrument -> MarginRequirement.of(0.2));
-        broker.getOrderService().settleWith(new FixedRateFunding(1.0), new FixedRateFunding(1.0));
         addMoney(Quotation.of(1000));
 
         when(clock.currentTime()).thenReturn(currentTime.plus(java.time.Duration.ofDays(365)));
-        broker.getOrderService().getMarginSettlement().settle(testAccount.getId(), currency);
+        broker.getOrderService().getAccountSettlement()
+            .settle(testAccount, clock.currentTime(), AccountSettlement.Trigger.WINDOW_END);
 
         assertEquals(1000, broker.getOperationsService()
             .getAvailableMoney(testAccount.getId(), currency).getQuotation().toDouble(), 1e-6);
@@ -670,16 +677,20 @@ public abstract class AbstractMockOrderServiceTest {
         long lot = config.getInstrument().getLot();
         String currency = config.getInstrument().getCurrency();
 
+        openBroker(MarginSettlement.factory(FundingPolicy.FREE, new FixedRateFunding(1.0), false));
         broker.getOrderService().setMarginPolicy(MarginPolicy.CASH_ONLY);
-        broker.getOrderService()
-            .settleWith(FundingPolicy.FREE, new FixedRateFunding(1.0))
-            .setCallsMargin(false);
         addMoney(Quotation.of(1000));
         assertSellFilled(validCandle, OrderType.MARKET, 50 / lot, validCandle.close());
 
         double before = broker.getOperationsService()
             .getAvailableMoney(testAccount.getId(), currency).getQuotation().toDouble();
         double shortValue = 50 / lot * lot * 8.0;
+        var settlement = broker.getOrderService().getAccountSettlement();
+        Instant ordinaryTick = currentTime.plusSeconds(60);
+        when(clock.currentTime()).thenReturn(ordinaryTick);
+        var tick = settlement.settle(testAccount, ordinaryTick, AccountSettlement.Trigger.TICK);
+        assertTrue(tick.transactions().isEmpty());
+        assertEquals(Instant.parse("2021-12-16T00:00:00Z"), tick.next().orElseThrow());
 
         // Год спустя бумага стоит 8: занято бумаг на 400, и год под 100% стоит 400.
         Instant later = currentTime.plus(java.time.Duration.ofDays(365));
@@ -687,7 +698,10 @@ public abstract class AbstractMockOrderServiceTest {
         when(candleStorage.findBeforeOrEqual(idOf(config.getInstrument().getUid()), later, 1))
             .thenReturn(List.of(createCandle(later, 8, 8, 8, 8, 100000)));
         when(clock.currentTime()).thenReturn(later);
-        broker.getOrderService().getMarginSettlement().settle(testAccount.getId(), currency);
+        var result = settlement.settle(testAccount, later, AccountSettlement.Trigger.WINDOW_END);
+        assertEquals(1, result.transactions().size());
+        assertEquals(-shortValue, result.transactions().getFirst().getAmount().getQuotation().toDouble(), 1e-6);
+        assertTrue(settlement.settle(testAccount, later, AccountSettlement.Trigger.WINDOW_END).transactions().isEmpty());
 
         double after = broker.getOperationsService()
             .getAvailableMoney(testAccount.getId(), currency).getQuotation().toDouble();
@@ -707,9 +721,9 @@ public abstract class AbstractMockOrderServiceTest {
         long lot = config.getInstrument().getLot();
         String currency = config.getInstrument().getCurrency();
 
+        openBroker(MarginSettlement.factory(FundingPolicy.FREE, FundingPolicy.FREE, true));
         broker.getOrderService().setMarginPolicy(
             instrument -> new MarginRequirement(0.2, 0.2, 0.15, 0.15));
-        broker.getOrderService().settleWith(FundingPolicy.FREE, FundingPolicy.FREE);
         addMoney(Quotation.of(1000));
         assertBuyFilled(entryCandle, OrderType.MARKET, 300 / lot, entryCandle.close());
 
@@ -722,10 +736,10 @@ public abstract class AbstractMockOrderServiceTest {
             .thenReturn(List.of(crashCandle));
         when(clock.currentTime()).thenReturn(later);
 
-        int closed = broker.getOrderService().getMarginSettlement()
-            .settle(testAccount.getId(), currency);
+        var settlement = broker.getOrderService().getAccountSettlement()
+            .settle(testAccount, later, AccountSettlement.Trigger.TICK);
 
-        assertEquals(1, closed, "позиция должна быть закрыта принудительно");
+        assertEquals(1, settlement.orderIds().size(), "позиция должна быть закрыта принудительно");
         assertEquals(0, freePositionLots());
     }
 

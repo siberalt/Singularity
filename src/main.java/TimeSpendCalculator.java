@@ -38,7 +38,8 @@ public class TimeSpendCalculator {
             "29:38", // Aug
             "80:52", // Sep
             "37:14", // Oct
-            "26:04" // Nov
+            "26:04", // Nov,
+            "9:32" // Dec
         };
 
         Duration total = calculateTimeSpend(spendsPerMonth);

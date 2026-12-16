@@ -9,6 +9,19 @@ public class Account {
     protected Instant openedDate;
     protected Instant closedDate;
     protected AccessLevel accessLevel;
+    private final String currencyIso;
+
+    public Account() {
+        this(null);
+    }
+
+    public Account(String currencyIso) {
+        this.currencyIso = currencyIso;
+    }
+
+    public String getCurrencyIso() {
+        return currencyIso;
+    }
 
     public String getId() {
         return id;

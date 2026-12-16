@@ -15,6 +15,7 @@ import com.siberalt.singularity.broker.impl.mock.OrderPriceModel;
 import com.siberalt.singularity.broker.impl.mock.OrderRegistry;
 import com.siberalt.singularity.broker.impl.mock.PendingOrderHandler;
 import com.siberalt.singularity.broker.impl.mock.RejectingPendingOrderHandler;
+import com.siberalt.singularity.broker.impl.mock.SettlingOrderExecutor;
 
 /**
  * Builds an order service that can only fill orders the market is ready for right now - anything
@@ -51,7 +52,13 @@ public class DefaultOrderServiceFactory implements OrderServiceFactory {
         OrderPriceModel priceModel = createPriceModel(context);
         LiquidityModel liquidityModel = createLiquidityModel(context);
         OrderRegistry orderRegistry = createOrderRegistry(context);
-        OrderExecutor orderExecutor = createOrderExecutor(context, operationsService, orderRegistry);
+        var orderExecutor = new SettlingOrderExecutor(
+            createOrderExecutor(context, operationsService, orderRegistry), userService, context.clock()
+        );
+
+        PendingOrderHandler pending = createPendingOrderHandler(
+            context, orderExecutor, orderRegistry, priceModel, marketDataService, operationsService, liquidityModel
+        );
 
         return new MockOrderService(
             context.clock(),
@@ -64,15 +71,7 @@ public class DefaultOrderServiceFactory implements OrderServiceFactory {
             priceModel,
             liquidityModel,
             orderExecutor,
-            createPendingOrderHandler(
-                context,
-                orderExecutor,
-                orderRegistry,
-                priceModel,
-                marketDataService,
-                operationsService,
-                liquidityModel
-            )
+            pending
         );
     }
 

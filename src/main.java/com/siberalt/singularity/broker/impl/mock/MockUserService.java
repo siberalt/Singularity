@@ -9,6 +9,7 @@ import com.siberalt.singularity.strategy.context.Clock;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public class MockUserService implements UserService {
@@ -30,7 +31,11 @@ public class MockUserService implements UserService {
     }
 
     public Account openAccount(String name, AccountType accountType, AccessLevel accessLevel) {
-        Account account = new Account()
+        return openAccount(name, accountType, accessLevel, "RUB");
+    }
+
+    public Account openAccount(String name, AccountType accountType, AccessLevel accessLevel, String currencyIso) {
+        Account account = new Account(Objects.requireNonNull(currencyIso))
                 .setName(name)
                 .setType(accountType)
                 .setAccessLevel(accessLevel);

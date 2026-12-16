@@ -32,9 +32,10 @@ public class MockOperationsServiceTest {
             .openAccount("testAccount", AccountType.ORDINARY, AccessLevel.FULL_ACCESS);
 
         // Test addMoney
-        operationsService.addMoney(account.getId(), Money.of("RUB", 12000D));
         operationsService.addMoney(account.getId(), Money.of("USD", 720000D));
+        operationsService.addMoney(account.getId(), Money.of("RUB", 12000D));
         operationsService.addMoney(account.getId(), Money.of("BTC", 1D));
+        Assertions.assertEquals("RUB", account.getCurrencyIso());
 
         var response = operationsService.getPositions(GetPositionsRequest.of(account.getId()));
         Assertions.assertEquals(3, response.getMoney().size());

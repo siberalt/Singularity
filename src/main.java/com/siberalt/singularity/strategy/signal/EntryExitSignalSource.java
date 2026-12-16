@@ -46,7 +46,7 @@ import java.util.List;
  * только одну из них. С {@link SignalType#POSITION_EXIT_ANY} делегату сторона не нужна: он говорит
  * «закрыть», а сторону берёт отсюда, где она и известна.
  */
-public class EntryExitSignalSource implements SignalSource {
+public class EntryExitSignalSource implements SignalSource, Resettable {
     /** Стороны, на которых разрешено открывать позицию. */
     public enum Side {
         LONG,
@@ -173,5 +173,12 @@ public class EntryExitSignalSource implements SignalSource {
         waited = 0;
 
         return signal;
+    }
+
+    /** Сбрасывает состояние позиции после перехода, которым управляет другая стратегия. */
+    @Override
+    public void reset() {
+        direction = 0;
+        waited = 0;
     }
 }

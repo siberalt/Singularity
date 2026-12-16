@@ -1,6 +1,5 @@
 package com.siberalt.singularity.broker.impl.mock;
 
-import com.siberalt.singularity.broker.contract.service.margin.FundingPolicy;
 import com.siberalt.singularity.broker.contract.service.margin.MarginContext;
 import com.siberalt.singularity.broker.contract.service.margin.MarginRequirement;
 import com.siberalt.singularity.broker.impl.mock.shared.operation.Margin;
@@ -35,8 +34,6 @@ import java.util.*;
  * this class rather than a base class and a subclass overriding half of it.
  */
 public class MockOrderService implements OrderService {
-    public static final double DEFAULT_COMMISSION_RATIO = DefaultOrderExecutor.DEFAULT_COMMISSION_RATIO;
-
     protected Clock clock;
     protected MockOperationsService operationsService;
     protected MockInstrumentService instrumentService;
@@ -46,10 +43,9 @@ public class MockOrderService implements OrderService {
     protected OrderRegistry orderRegistry;
     protected OrderPriceModel priceModel;
     protected LiquidityModel liquidityModel;
-    protected OrderExecutor orderExecutor;
+    protected SettlingOrderExecutor orderExecutor;
     protected PendingOrderHandler pendingOrderHandler;
     protected Duration executionLatency = Duration.ZERO;
-    protected MarginSettlement settlement;
     /** True while a margin call's own orders are going through - see {@link #postForLiquidation}. */
     protected boolean liquidating;
 
@@ -63,7 +59,7 @@ public class MockOrderService implements OrderService {
         OrderRegistry orderRegistry,
         OrderPriceModel priceModel,
         LiquidityModel liquidityModel,
-        OrderExecutor orderExecutor,
+        SettlingOrderExecutor orderExecutor,
         PendingOrderHandler pendingOrderHandler
     ) {
         this.clock = clock;
@@ -226,10 +222,6 @@ public class MockOrderService implements OrderService {
         operationsService.setMargin(!shortsAllowed ? null
             : balance -> new UncoveredShortsMargin(balance, contextOf(MarginPolicy.CASH_ONLY)));
 
-        if (pendingOrderHandler instanceof SimulatedPendingOrderHandler simulated) {
-            simulated.setShortsAllowed(shortsAllowed);
-        }
-
         return this;
     }
 
@@ -252,25 +244,14 @@ public class MockOrderService implements OrderService {
      * and charge nothing for it (which is what every measurement here did before funding existed), or be
      * charged without being liquidated. Null leaves the account uncharged and never called.
      */
-    public MockOrderService setMarginSettlement(MarginSettlement settlement) {
-        this.settlement = settlement;
+    public MockOrderService setAccountSettlement(AccountSettlement settlement) {
+        orderExecutor.setAccountSettlement(settlement);
 
         return this;
     }
 
-    public MarginSettlement getMarginSettlement() {
-        return settlement;
-    }
-
-    /** A settlement built on this service, with the funding to charge - the usual way to get one. */
-    public MarginSettlement settleWith(FundingPolicy moneyFunding, FundingPolicy stockFunding) {
-        MarginSettlement built = new MarginSettlement(clock, operationsService, instrumentService, this)
-            .setMoneyFunding(moneyFunding)
-            .setStockFunding(stockFunding);
-
-        setMarginSettlement(built);
-
-        return built;
+    public AccountSettlement getAccountSettlement() {
+        return orderExecutor.getAccountSettlement();
     }
 
     /**
@@ -293,10 +274,6 @@ public class MockOrderService implements OrderService {
     public MockOrderService setMarginPolicy(MarginPolicy marginPolicy) {
         operationsService.setMargin(marginPolicy == null ? null
             : balance -> new Margin(balance, contextOf(marginPolicy), true));
-
-        if (pendingOrderHandler instanceof SimulatedPendingOrderHandler simulated) {
-            simulated.setShortsAllowed(marginPolicy != null);
-        }
 
         return this;
     }
@@ -419,9 +396,7 @@ public class MockOrderService implements OrderService {
             return;
         }
 
-        if (settlement != null) {
-            settlement.settle(order.getAccountId(), order.getInstrument().getCurrency());
-        }
+        orderExecutor.settle(order, AccountSettlement.Trigger.BEFORE_ORDER);
 
         Margin margin = operationsService.getAccountBalance(order.getAccountId()).getMargin();
 

@@ -32,6 +32,11 @@ public class SignalScaledQuantity implements TradeQuantity {
 
         // Без доли - уверенность, как было здесь всегда: она и знак, и порог, и размер сразу.
         long available = direction.isBuy() ? capacity.affordableLots() : capacity.positionLots();
+        if (moment.signal().type().closes()) {
+            available = direction.isBuy()
+                ? Math.min(available, Math.max(0, -capacity.positionLots()))
+                : Math.max(0, available);
+        }
 
         return (long) (available * Math.abs(moment.signal().confidence()));
     }

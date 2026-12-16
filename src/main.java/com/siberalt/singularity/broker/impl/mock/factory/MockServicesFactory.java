@@ -65,6 +65,11 @@ public class MockServicesFactory {
             marketDataService,
             userService
         );
+        if (context.settlementFactory() != null) {
+            orderService.setAccountSettlement(
+                context.settlementFactory().create(operationsService, instrumentService, orderService)
+            );
+        }
 
         return new MockServices(instrumentService, userService, marketDataService, operationsService, sandboxService, orderService);
     }

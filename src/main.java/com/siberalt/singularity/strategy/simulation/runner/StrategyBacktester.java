@@ -95,7 +95,7 @@ public class StrategyBacktester<B extends SimulationBroker> {
         EventSimulator simulator = new EventSimulator(clock);
         SandboxBrokerFacade brokerFacade = SandboxBrokerFacade.of(broker);
 
-        String accountId = brokerFacade.openAccount(BACKTEST_ACCOUNT_NAME);
+        String accountId = brokerFacade.openAccount(BACKTEST_ACCOUNT_NAME, initialInvestment.getCurrencyIso());
         brokerFacade.payIn(accountId, initialInvestment);
 
         TimeRange timeRange = new TimeRange(startTime, endTime);
@@ -148,7 +148,7 @@ public class StrategyBacktester<B extends SimulationBroker> {
         for (String instrumentId : instrumentIds) {
             long heldLots = brokerFacade.getHeldPositionSize(accountId, instrumentId);
 
-            if (heldLots > 0) {
+            if (heldLots != 0) {
                 money = money.add(Money.of(currencyIso, brokerFacade.getLastPrice(instrumentId).multiply(heldLots)));
             }
         }

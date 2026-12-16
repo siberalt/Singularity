@@ -154,7 +154,7 @@ public class BasicTradeStrategy implements Strategy {
             var signal = signalSource.calculate(lastCandles);
             lastCandles.clear();
 
-            if (signal.type() == SignalType.UPSIDE) {
+            if (signal.type() == SignalType.NONE || signal.type() == SignalType.UPSIDE) {
                 return;
             }
 

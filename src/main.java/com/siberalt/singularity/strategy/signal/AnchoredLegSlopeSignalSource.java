@@ -36,6 +36,7 @@ public final class AnchoredLegSlopeSignalSource implements SignalSource {
     private int anchor = -1;
     private int activationBar;
     private boolean armed = true;
+    private boolean shortMode;
     private double low;
     private double activationPrice;
     private double ceilingAtr = Double.POSITIVE_INFINITY;
@@ -84,9 +85,9 @@ public final class AnchoredLegSlopeSignalSource implements SignalSource {
             lastSeen = candles.getLast().getTime();
             update(candles);
             if (anchor < 0) {
-                lastSignal = Signal.NEUTRAL;
+                lastSignal = shortMode && wasActive ? Signal.SHORT_EXIT : Signal.NEUTRAL;
             } else if (!wasActive) {
-                lastSignal = EXIT;
+                lastSignal = shortMode ? Signal.SHORT_ENTRY : EXIT;
             } else {
                 double slope = trackingSlope();
                 double confidence = Double.isNaN(slope) ? 0 : Math.tanh(slope / threshold);
@@ -95,6 +96,12 @@ public final class AnchoredLegSlopeSignalSource implements SignalSource {
         }
 
         return lastSignal;
+    }
+
+    /** В режиме шорта активация открывает шорт, а деактивация запрашивает откуп. */
+    public AnchoredLegSlopeSignalSource setShortMode(boolean shortMode) {
+        this.shortMode = shortMode;
+        return this;
     }
 
     public boolean quiet(List<Candle> candles) {

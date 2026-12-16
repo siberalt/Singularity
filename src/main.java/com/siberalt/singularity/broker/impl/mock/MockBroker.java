@@ -3,6 +3,7 @@ package com.siberalt.singularity.broker.impl.mock;
 import com.siberalt.singularity.broker.contract.execution.SandboxServiceAwareBroker;
 import com.siberalt.singularity.broker.contract.service.sandbox.SandboxService;
 import com.siberalt.singularity.broker.impl.mock.factory.MockServiceContext;
+import com.siberalt.singularity.broker.impl.mock.factory.AccountSettlementFactory;
 import com.siberalt.singularity.broker.impl.mock.factory.MockServices;
 import com.siberalt.singularity.broker.impl.mock.factory.MockServicesFactory;
 import com.siberalt.singularity.entity.candle.ReadCandleRepository;
@@ -41,11 +42,37 @@ public class MockBroker implements SandboxServiceAwareBroker
         String id,
         MockServicesFactory servicesFactory
     ) {
+        this(candleRepository, instrumentIds, instrumentStorage, orderRepository, operationRepository, clock,
+            commissionRatio, id, servicesFactory, null);
+    }
+
+    protected MockBroker(
+        ReadCandleRepository candleRepository,
+        InstrumentIdResolver instrumentIds,
+        ReadInstrumentRepository instrumentStorage,
+        OrderRepository orderRepository,
+        OperationRepository operationRepository,
+        Clock clock,
+        double commissionRatio,
+        String id,
+        MockServicesFactory servicesFactory,
+        AccountSettlementFactory settlementFactory
+    ) {
         this.clock = clock;
         this.id = id;
 
         MockServices services = servicesFactory.create(
-            new MockServiceContext(clock, id, candleRepository, instrumentIds, instrumentStorage, orderRepository, operationRepository, commissionRatio)
+            new MockServiceContext(
+                clock,
+                id,
+                candleRepository,
+                instrumentIds,
+                instrumentStorage,
+                orderRepository,
+                operationRepository,
+                commissionRatio,
+                settlementFactory
+            )
         );
 
         instrumentService = services.instrumentService();

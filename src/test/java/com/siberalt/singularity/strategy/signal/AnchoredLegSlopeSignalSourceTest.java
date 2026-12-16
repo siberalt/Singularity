@@ -16,6 +16,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnchoredLegSlopeSignalSourceTest {
     @Test
+    void emitsShortSignalsOnTheTransitionsOnly() {
+        var source = source(2, 4, 4).setShortMode(true);
+
+        assertEquals(Signal.NEUTRAL, source.calculate(bar(0, 100)));
+        assertEquals(Signal.NEUTRAL, source.calculate(bar(1, 97)));
+        assertEquals(Signal.SHORT_ENTRY, source.calculate(bar(2, 94)));
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(3, 94)).type());
+        assertEquals(SignalType.UPSIDE, source.calculate(bar(4, 94)).type());
+        assertEquals(Signal.SHORT_EXIT, source.calculate(bar(5, 96)));
+        assertEquals(Signal.NEUTRAL, source.calculate(bar(6, 96)));
+    }
+
+    @Test
     void tracksFromTheEntryExtremumUntilRecovery() {
         var source = source(4, 100, 4);
 

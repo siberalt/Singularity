@@ -7,6 +7,9 @@ import com.siberalt.singularity.broker.contract.service.instrument.request.GetDi
 import com.siberalt.singularity.broker.contract.service.market.request.CandleInterval;
 import com.siberalt.singularity.broker.contract.value.money.Money;
 import com.siberalt.singularity.broker.impl.mock.EventMockBroker;
+import com.siberalt.singularity.broker.contract.service.margin.CurveFunding;
+import com.siberalt.singularity.broker.contract.service.margin.FundingPolicy;
+import com.siberalt.singularity.entity.instrument.SqliteCanonicalInstrumentRepository;
 import com.siberalt.singularity.broker.impl.tinkoff.shared.factory.TinkoffInstrumentServiceFactory;
 import com.siberalt.singularity.configuration.ConfigInterface;
 import com.siberalt.singularity.configuration.YamlConfig;
@@ -47,14 +50,13 @@ import com.siberalt.singularity.strategy.signal.AnyOfSignalSource;
 import com.siberalt.singularity.strategy.signal.ConditionalExitSignalSource;
 import com.siberalt.singularity.strategy.signal.EntryExitSignalSource;
 import com.siberalt.singularity.strategy.signal.Recovery;
+import com.siberalt.singularity.strategy.signal.ResettingSignalSource;
 import com.siberalt.singularity.strategy.signal.Signal;
 import com.siberalt.singularity.strategy.signal.SignalSource;
 import com.siberalt.singularity.strategy.signal.SlopeChangeFormula;
 import com.siberalt.singularity.strategy.signal.SlopeChangeSignalSource;
-import com.siberalt.singularity.strategy.signal.SlopeSteepness;
 import com.siberalt.singularity.strategy.signal.StretchPolicy;
 import com.siberalt.singularity.strategy.signal.WindowSignalSource;
-import com.siberalt.singularity.strategy.signal.condition.SteepnessGate;
 import com.siberalt.singularity.strategy.simulation.runner.AnalysisReport;
 import com.siberalt.singularity.strategy.simulation.runner.EffectivenessAnalyzer;
 import com.siberalt.singularity.strategy.simulation.runner.SimulationBrokerFactory;
@@ -96,8 +98,16 @@ public class AnchoredLegSlopeSimulation {
     private static final TreeMap<Instant, Double> LEG_STATE = new TreeMap<>();
 
     public static void main(String[] args) throws AbstractException, IOException, java.sql.SQLException {
-        Instant startTime = Instant.parse("2020-01-11T00:00:00Z");
-        Instant endTime = Instant.parse("2026-12-27T00:00:00Z");
+        Instant startTime = Instant.parse(System.getProperty("from", "2020-01-11T00:00:00Z"));
+        Instant endTime = Instant.parse(System.getProperty("to", "2026-12-27T00:00:00Z"));
+
+        double shortFraction = Double.parseDouble(System.getProperty("shortFraction", "1"));
+        double borrowSpread = Double.parseDouble(System.getProperty("borrowSpread", "0"));
+
+        if (!(shortFraction >= 0 && shortFraction <= 1) || !Double.isFinite(borrowSpread) || borrowSpread < 0) {
+            throw new IllegalArgumentException("shortFraction должен быть в [0, 1], borrowSpread конечным и >= 0");
+        }
+        LEG_STATE.clear();
 
         ConfigInterface configuration = new YamlConfig(Files.newInputStream(Paths.get("src/main/resources/app.yaml")));
         String dbPath = ConfigFacade.of(configuration).getAsString("dbPath");
@@ -121,10 +131,18 @@ public class AnchoredLegSlopeSimulation {
         double commission = 0.0005;
         Money initialInvestment = Money.of("RUB", 1000000.00);
 
+        FundingPolicy stockFunding = shortFraction > 0
+            ? fundBorrowing(dbPath, candleRepository, borrowSpread) : FundingPolicy.FREE;
         SimulationBrokerFactory<EventMockBroker> brokerFactory = (clock, orders, operations) ->
-            createBroker(candleRepository, instruments, instrumentRepository, orders, operations, clock, commission);
-        StrategyStarter<EventMockBroker> strategyStarter = (timeRange, accountId, broker, observer) ->
-            createStrategy(candleRepository, broker, accountId, dividends).run(observer);
+            createBroker(candleRepository, instruments, instrumentRepository, orders, operations, clock,
+                commission, shortFraction > 0 ? stockFunding : null);
+        StrategyStarter<EventMockBroker> strategyStarter = (timeRange, accountId, broker, observer) -> {
+            if (shortFraction > 0) {
+                var service = broker.getOrderService();
+                service.setShortsAllowed(true);
+            }
+            createStrategy(candleRepository, broker, accountId, dividends, shortFraction).run(observer);
+        };
 
         AnalysisReport report = new EffectivenessAnalyzer<>(
             strategyStarter,
@@ -154,23 +172,38 @@ public class AnchoredLegSlopeSimulation {
         System.out.printf("Efficiency: %.2f%%\n", report.effectivenessRatio());
         printLegSwitches(startTime);
 
-        drawChart(orders, candleRepository, instruments.idOf(INSTRUMENT_ID).orElseThrow(), startTime, endTime);
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            drawChart(orders, candleRepository, instruments.idOf(INSTRUMENT_ID).orElseThrow(), startTime, endTime);
+        }
+    }
+
+    private static FundingPolicy fundBorrowing(String dbPath, ReadCandleRepository candles, double spread)
+        throws java.sql.SQLException {
+        try (var connection = java.sql.DriverManager.getConnection(dbPath)) {
+            long fund = new SqliteCanonicalInstrumentRepository(connection).findByIsin("RU000A1014L8")
+                .orElseThrow(() -> new IllegalStateException("Нет инструмента LQDT")).getId();
+            Candle first = candles.findAfterOrEqual(fund, Instant.EPOCH, 1).getFirst();
+            return new CurveFunding(time -> time.isBefore(first.getTime()) ? first.getOpenAsDouble()
+                : candles.findBeforeOrEqual(fund, time, 0).getLast().getOpenAsDouble(), spread);
+        }
     }
 
     private static Strategy createStrategy(
         ReadCandleRepository candleRepository,
         EventSubscriptionBroker broker,
         String accountId,
-        DividendCalendar dividends
+        DividendCalendar dividends,
+        double shortFraction
     ) {
         SlopeChangeSignalSource priceChange = new SlopeChangeSignalSource(
             StretchPolicy.betweenPivots(new ZigZagExtremeLocator(6))).setFormula(SlopeChangeFormula.MIRROR);
 
         // Recovery: бары плато, отскок в ATR, допуск нового минимума, степень границы, отход для ретеста.
         AnchoredLegSlopeSignalSource leg = AnchoredLegSlopeSignalSource.daily(
-            new LegSlope(20), 40, 0.135, new Recovery(25, 5, 0.3, 10, 1), dividends)
+            new LegSlope(20), 40, 0.135, new Recovery(25, 4.5, 0.3, 10, 1), dividends)
             .setCeiling(0.5)
-            .setMaxEntryBounce(0.5);
+            .setMaxEntryBounce(0.5)
+            .setShortMode(shortFraction > 0);
 
         SignalSource legSeen = candles -> {
             Signal signal = leg.calculate(candles);
@@ -185,16 +218,23 @@ public class AnchoredLegSlopeSimulation {
             priceChange
         );
         SignalSource entry = new AnyOfSignalSource(legSeen, priceChange);
-        SignalSource entryExit = new EntryExitSignalSource(entry, exit, 0.65).setSide(EntryExitSignalSource.Side.LONG);
+
+        var entryExit = new EntryExitSignalSource(entry, exit, 0.65).setSide(EntryExitSignalSource.Side.LONG);
+        var longQuantity = new FullLongQuantity();
+        var shorts = new LegShortPosition(longQuantity, shortFraction);
+
+        SignalSource signals = shortFraction > 0
+            ? new AnyOfSignalSource(new ResettingSignalSource(legSeen, entryExit, Signal.SHORT_ENTRY::equals), entryExit)
+            : entryExit;
 
         BasicTradeStrategy strategy = new BasicTradeStrategy(
             broker,
             INSTRUMENT_ID,
             accountId,
-            new AggregatingSignalSource(CandleInterval.HOUR, new WindowSignalSource(entryExit, 300)),
+            new AggregatingSignalSource(CandleInterval.HOUR, new WindowSignalSource(signals, 300)),
             candleRepository
         );
-        strategy.setTradeQuantity(new FullLongQuantity());
+        strategy.setTradeQuantity(shortFraction > 0 ? shorts : longQuantity);
         strategy.setLookbackCandles(60 * 24 * 300);
         strategy.setBuyThreshold(0.65);
         strategy.setSellThreshold(-0.65);
@@ -256,18 +296,21 @@ public class AnchoredLegSlopeSimulation {
         OrderRepository orderRepository,
         OperationRepository operationRepository,
         SimulationClock clock,
-        double commission
+        double commission,
+        FundingPolicy stockFunding
     ) {
-        EventMockBroker broker = EventMockBroker.builder(
+        var builder = EventMockBroker.builder(
             candleRepository,
             instrumentIds,
             instrumentRepository,
             orderRepository,
             operationRepository,
             clock
-        )
-            .setCommissionRatio(commission)
-            .build();
+        ).setCommissionRatio(commission);
+        if (stockFunding != null) {
+            builder.setMarginSettlement(FundingPolicy.FREE, stockFunding, false);
+        }
+        EventMockBroker broker = builder.build();
 
         broker.getOrderService().getPriceModel().setHalfSpreadRatio(0.00015).setSlippageImpactRatio(0.0006);
         broker.getOrderService().getLiquidityModel().setInfiniteLiquidity(true).setParticipationRate(0.1);

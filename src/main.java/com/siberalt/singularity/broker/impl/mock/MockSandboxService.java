@@ -23,6 +23,11 @@ public class MockSandboxService implements SandboxService, SandboxMoneyManager, 
     }
 
     @Override
+    public String openAccount(String name, String currencyIso) {
+        return userService.openAccount(name, AccountType.ORDINARY, AccessLevel.FULL_ACCESS, currencyIso).getId();
+    }
+
+    @Override
     public void payIn(String accountId, Money money) {
         try {
             operationsService.addMoney(accountId, money);

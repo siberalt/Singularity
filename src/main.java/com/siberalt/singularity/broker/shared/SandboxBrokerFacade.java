@@ -25,6 +25,10 @@ public class SandboxBrokerFacade extends BrokerFacade {
         return ((SandboxServiceAwareBroker) broker).getSandboxService().openAccount(name);
     }
 
+    public String openAccount(String name, String currencyIso) {
+        return ((SandboxServiceAwareBroker) broker).getSandboxService().openAccount(name, currencyIso);
+    }
+
     public void payIn(String accountId, Money moneyValue) {
         SandboxService sandboxService = ((SandboxServiceAwareBroker) broker).getSandboxService();
 
